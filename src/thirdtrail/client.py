@@ -140,12 +140,13 @@ class Client:
         self, *, lat: float, lon: float,
         elevation: float | None = None, auto_elevation: bool | None = None,
         days: int | None = None, start_date: dt.date | str | None = None,
-        school: str | None = None, asr_method: Literal["standard", "hanafi"] | None = None,
+        school: str | None = None, asr_method: Literal["shafi", "hanafi"] | None = None,
         tz: str | None = None, utc_offset: str | None = None, lang: str | None = None,
     ) -> dict[str, Any]:
         """The five daily prayer times, elevation-corrected.
 
-        ``school`` is one of mwl, isna, egypt, makkah, karachi.
+        ``school`` is one of mwl, isna, egyptian, uaq (Umm al-Qura), karachi.
+        ``asr_method`` is shafi (the server's default) or hanafi.
         """
         return self._get("/v1/ephemerides/prayer-times/", {
             "lat": lat, "lon": lon, "elevation": elevation,

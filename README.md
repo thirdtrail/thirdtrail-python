@@ -22,17 +22,20 @@ for day in tt.ephemerides(lat=53.3498, lon=-6.2603, elevation=20):
 Most sunrise APIs answer for an observer standing at sea level. The higher you
 are, the further you can see, and the earlier the sun clears the horizon.
 
-At the Cliffs of Moher (214 m) the difference is about **three minutes**, and
-it moves sunrise, sunset and every golden- and blue-hour boundary with them:
+At the Cliffs of Moher (214 m), which face west over the Atlantic, sunset on
+21 September 2026 is about **three minutes** later than the sea-level answer,
+and every golden- and blue-hour boundary moves with it:
 
 | | sea level | at 214 m |
 |---|---|---|
-| sunrise | 07:23:33 | **07:20:25** |
-| golden hour, morning start | 06:56:51 | **06:53:42** |
-| moonrise | 18:03:48 | **17:59:40** |
+| sunset | 19:38:45 | **19:41:52** |
+| golden hour, evening end | 20:03:35 | **20:06:43** |
+| moonset | 00:38:33 | **00:43:08** |
 
 Golden hour lasts 20 to 40 minutes, so three minutes is a noticeable share of
-it. Pass `elevation` whenever you know it.
+it. Pass `elevation` whenever you know it. It is your height above the
+horizon you are looking across: on a sea cliff, your height above the sea; in
+a town on a plateau, close to zero.
 
 ## What you get
 
@@ -51,7 +54,7 @@ you can use a new server-side field before the client catches up.
 
 ```python
 tt.ephemerides(lat=…, lon=…, elevation=…, days=7)     # sun + moon + twilight
-tt.prayer_times(lat=…, lon=…, school="mwl")           # five daily prayers
+tt.prayer_times(lat=…, lon=…, school="mwl")           # mwl, isna, egyptian, uaq, karachi
 tt.solar(lat=…, lon=…, timestamp=…)                   # position + irradiance
 tt.solar_path(lat=…, lon=…, interval="5m")            # the sun's arc, sampled
 tt.solar_dli(lat=…, lon=…, from_date=…, to_date=…)    # Daily Light Integral

@@ -21,6 +21,11 @@ def _dt(value: Any) -> dt.datetime | None:
     """Parse an ISO 8601 timestamp, preserving its offset."""
     if not value or not isinstance(value, str):
         return None
+    # The API writes UTC as a trailing "Z", which datetime.fromisoformat only
+    # accepts from Python 3.11. On 3.9 and 3.10 it raised, and every default
+    # (UTC) timestamp came back as None.
+    if value.endswith(("Z", "z")):
+        value = value[:-1] + "+00:00"
     try:
         return dt.datetime.fromisoformat(value)
     except ValueError:
