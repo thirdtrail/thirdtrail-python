@@ -7,6 +7,7 @@ and is tested there.
 from __future__ import annotations
 
 import datetime as dt
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 import responses
@@ -100,6 +101,61 @@ def test_the_key_is_sent_as_a_bearer_token(client):
     assert responses.calls[0].request.headers["Authorization"] == f"Bearer {KEY}"
 
 
+# -- parameters whose wire name differs from the method's ------------------
+def _query(call) -> dict[str, str]:
+    return dict(parse_qsl(urlsplit(call.request.url).query))
+
+
+@responses.activate
+def test_prayer_times_asks_for_the_requested_day(client):
+    """The endpoint reads `date`. Sent as `start_date` it was ignored, and
+    the caller got today's times for whatever day they asked about."""
+    responses.get(f"{BASE}/v1/ephemerides/prayer-times/", json={})
+    client.prayer_times(lat=1, lon=2, school="mwl", start_date=dt.date(2027, 1, 2))
+    query = _query(responses.calls[0])
+    assert query["date"] == "2027-01-02"
+    assert "start_date" not in query
+
+
+@responses.activate
+def test_solar_path_asks_for_the_requested_day_and_parses_samples(client):
+    responses.get(f"{BASE}/v1/solar/path/", json={"samples": [{
+        "timestamp": "2027-01-02T12:00:00Z",
+        "position": {"azimuth_deg": 172.9, "altitude_deg": 13.5},
+    }]})
+    [sample] = client.solar_path(lat=1, lon=2, start_date=dt.date(2027, 1, 2))
+    query = _query(responses.calls[0])
+    assert query["date"] == "2027-01-02"
+    assert "start_date" not in query
+    assert sample.time == dt.datetime(2027, 1, 2, 12, tzinfo=dt.timezone.utc)
+    assert (sample.azimuth, sample.altitude) == (172.9, 13.5)
+
+
+@responses.activate
+@pytest.mark.parametrize("start,end", [
+    (dt.date(2027, 1, 2), dt.date(2027, 1, 3)),
+    ("2027-01-02", "2027-01-03"),
+])
+def test_solar_range_turns_dates_into_whole_utc_days(client, start, end):
+    """The endpoint refuses a bare date. Both days are included, as they are
+    in solar_dli."""
+    responses.get(f"{BASE}/v1/solar/range/", json={})
+    client.solar_range(lat=1, lon=2, from_date=start, to_date=end)
+    query = _query(responses.calls[0])
+    assert query["from"] == "2027-01-02T00:00:00Z"
+    assert query["to"] == "2027-01-04T00:00:00Z"
+
+
+@responses.activate
+def test_solar_range_leaves_exact_instants_alone(client):
+    responses.get(f"{BASE}/v1/solar/range/", json={})
+    client.solar_range(lat=1, lon=2, to_date="2027-01-02T12:00:00Z",
+                       from_date=dt.datetime(2027, 1, 2, 6, tzinfo=dt.timezone.utc))
+    query = _query(responses.calls[0])
+    assert query["from"] == "2027-01-02T06:00:00+00:00"
+    assert query["to"] == "2027-01-02T12:00:00Z"
+
+
 # -- the contract the wire cannot express ----------------------------------
 def test_height_endpoints_do_not_accept_elevation(client):
     """The API ignores elevation there, so the method must not offer it —
@@ -166,6 +222,28 @@ def test_a_plan_ceiling_is_not_retried():
     c = Client(api_key=KEY, max_retries=3)
     with pytest.raises(PlanLimitExceeded):
         c.tide_extremes(lat=1, lon=2, days=99)
+    assert len(responses.calls) == 1
+
+
+@responses.activate
+def test_a_short_rate_limit_is_waited_out(monkeypatch):
+    waits = []
+    monkeypatch.setattr("thirdtrail.client.time.sleep", waits.append)
+    responses.get(f"{BASE}/v1/echo/", status=429, json={}, headers={"Retry-After": "42"})
+    responses.get(f"{BASE}/v1/echo/", json={"ok": True})
+    assert Client(api_key=KEY).echo() == {"ok": True}
+    assert waits == [42.0]
+
+
+@responses.activate
+def test_a_used_up_quota_raises_instead_of_sleeping_until_midnight(monkeypatch):
+    waits = []
+    monkeypatch.setattr("thirdtrail.client.time.sleep", waits.append)
+    responses.get(f"{BASE}/v1/echo/", status=429, json={}, headers={"Retry-After": "50400"})
+    with pytest.raises(RateLimited) as e:
+        Client(api_key=KEY).echo()
+    assert e.value.retry_after == 50400
+    assert waits == []
     assert len(responses.calls) == 1
 
 

@@ -56,6 +56,7 @@ you can use a new server-side field before the client catches up.
 tt.ephemerides(lat=…, lon=…, elevation=…, days=7)     # sun + moon + twilight
 tt.prayer_times(lat=…, lon=…, school="mwl")           # mwl, isna, egyptian, uaq, karachi
 tt.solar(lat=…, lon=…, timestamp=…)                   # position + irradiance
+tt.solar_range(lat=…, lon=…, from_date=…, to_date=…)  # the same, every 15 minutes
 tt.solar_path(lat=…, lon=…, interval="5m")            # the sun's arc, sampled
 tt.solar_dli(lat=…, lon=…, from_date=…, to_date=…)    # Daily Light Integral
 tt.tide_heights(lat=…, lon=…, step="10m")             # water height series
@@ -101,8 +102,11 @@ except PlanLimitExceeded as e:
 `PlanLimitExceeded` and `InvalidRequest` (400), `RateLimited` (429),
 `DataUnavailable` (503), `ServerError` (5xx). All subclass `ThirdtrailError`.
 
-Transient failures and 429s are retried with backoff. Plan limits are not
-retried, because the same request would fail the same way every time.
+Transient failures and short rate limits are retried with backoff. If the
+server asks for a wait of more than a minute, as it does once a daily, weekly
+or monthly quota is used up, `RateLimited` is raised straight away and
+`e.retry_after` holds the wait in seconds. Plan limits are not retried,
+because the same request would fail the same way every time.
 
 ## Keys
 

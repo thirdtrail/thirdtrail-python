@@ -31,6 +31,9 @@ __all__ = ["Client"]
 DEFAULT_BASE_URL = "https://thirdtrail.life"
 DEFAULT_TIMEOUT = 30.0
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+# The per-minute limit clears within this many seconds. A used-up quota asks
+# for a wait until midnight UTC, which is the caller's decision, not a sleep.
+MAX_RETRY_WAIT = 60.0
 
 
 def _date(value: dt.date | str | None) -> str | None:
@@ -43,6 +46,24 @@ def _instant(value: dt.datetime | str | None) -> str | None:
     if value is None:
         return None
     return value.isoformat() if isinstance(value, dt.datetime) else str(value)
+
+
+def _range_bound(value: dt.date | str, *, end: bool = False) -> str:
+    """An instant for /v1/solar/range/, which refuses a bare date.
+
+    A date becomes midnight UTC, and an end date the midnight after it, so the
+    last day is included. Anything carrying a time passes through unchanged.
+    """
+    if isinstance(value, str):
+        try:
+            value = dt.date.fromisoformat(value)
+        except ValueError:
+            return str(value)
+    if isinstance(value, dt.datetime):
+        return value.isoformat()
+    if end:
+        value += dt.timedelta(days=1)
+    return f"{value.isoformat()}T00:00:00Z"
 
 
 class Client:
@@ -110,7 +131,10 @@ class Client:
             # retry; only transient statuses are worth another call.
             if r.status_code not in RETRY_STATUSES or attempt == self.max_retries:
                 raise err
-            time.sleep(_retry_after(r) or _backoff(attempt))
+            wait = _retry_after(r) or _backoff(attempt)
+            if wait > MAX_RETRY_WAIT:
+                raise err
+            time.sleep(wait)
             last = err
 
         raise last or errors.ThirdtrailError("request failed")
@@ -137,21 +161,22 @@ class Client:
         }))
 
     def prayer_times(
-        self, *, lat: float, lon: float,
+        self, *, lat: float, lon: float, school: str,
         elevation: float | None = None, auto_elevation: bool | None = None,
         days: int | None = None, start_date: dt.date | str | None = None,
-        school: str | None = None, asr_method: Literal["shafi", "hanafi"] | None = None,
+        asr_method: Literal["shafi", "hanafi"] | None = None,
         tz: str | None = None, utc_offset: str | None = None, lang: str | None = None,
     ) -> dict[str, Any]:
-        """The five daily prayer times, elevation-corrected.
+        """The five daily prayer times on ``start_date``, elevation-corrected.
 
-        ``school`` is one of mwl, isna, egyptian, uaq (Umm al-Qura), karachi.
+        One day per call; today (UTC) if ``start_date`` is omitted. ``school``
+        is one of mwl, isna, egyptian, uaq (Umm al-Qura), karachi.
         ``asr_method`` is shafi (the server's default) or hanafi.
         """
         return self._get("/v1/ephemerides/prayer-times/", {
             "lat": lat, "lon": lon, "elevation": elevation,
             "auto_elevation": auto_elevation, "days": days,
-            "start_date": _date(start_date), "school": school,
+            "date": _date(start_date), "school": school,
             "asr_method": asr_method, "tz": tz, "utc_offset": utc_offset,
             "lang": lang,
         })
@@ -176,9 +201,14 @@ class Client:
         elevation: float | None = None, auto_elevation: bool | None = None,
         include: str | None = None, tz: str | None = None,
     ) -> dict[str, Any]:
-        """Solar values across a date range."""
+        """Solar values every 15 minutes across a date range.
+
+        Dates are whole UTC days and ``to_date`` is included. For part of a
+        day, pass datetimes with a timezone instead.
+        """
         return self._get("/v1/solar/range/", {
-            "lat": lat, "lon": lon, "from": _date(from_date), "to": _date(to_date),
+            "lat": lat, "lon": lon,
+            "from": _range_bound(from_date), "to": _range_bound(to_date, end=True),
             "elevation": elevation, "auto_elevation": auto_elevation,
             "include": include, "tz": tz,
         })
@@ -189,13 +219,13 @@ class Client:
         elevation: float | None = None, auto_elevation: bool | None = None,
         tz: str | None = None,
     ) -> list[SolarSample]:
-        """The sun's track across one day, sampled at ``interval`` (e.g. "5m")."""
+        """The sun's track across one UTC day, sampled at ``interval`` (e.g. "5m")."""
         raw = self._get("/v1/solar/path/", {
-            "lat": lat, "lon": lon, "start_date": _date(start_date),
+            "lat": lat, "lon": lon, "date": _date(start_date),
             "interval": interval, "elevation": elevation,
             "auto_elevation": auto_elevation, "tz": tz,
         })
-        return [SolarSample.from_api(s) for s in raw.get("path", raw.get("samples", []))]
+        return [SolarSample.from_api(s) for s in raw.get("samples", [])]
 
     def solar_dli(
         self, *, lat: float, lon: float,

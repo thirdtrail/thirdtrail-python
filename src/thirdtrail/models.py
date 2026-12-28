@@ -133,7 +133,8 @@ class SolarSample:
 
     @classmethod
     def from_api(cls, d: dict[str, Any]) -> SolarSample:
-        return cls(_dt(d.get("time")), d.get("azimuth"), d.get("altitude"), d)
+        p = d.get("position") or {}
+        return cls(_dt(d.get("timestamp")), p.get("azimuth_deg"), p.get("altitude_deg"), d)
 
 
 @dataclass(frozen=True)
